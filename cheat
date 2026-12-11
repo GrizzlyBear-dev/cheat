@@ -5,50 +5,51 @@
 #   cheat [N] add 'befehl # erklärung'   neuer Eintrag (ohne " # " = Notiz über die ganze Breite)
 #   cheat rm 7                 Eintrag 007 löschen (egal auf welchem Blatt)
 #   cheat undo                 letzte Änderung rückgängig (nochmal undo = wiederherstellen)
-#   cheat [N] nano | kate      Blatt bearbeiten; nach dem Schließen wird synchronisiert
+#   cheat [N] nano | kate      cheat.md bearbeiten (springt zu Blatt N); danach wird synchronisiert
 #   cheat show N|next|prev     Blatt als Hintergrund zeigen (Win+Shift+Bild↑/↓, Win+Shift+1–9)
 #   cheat sheets               alle Blätter auflisten
 #   cheat new N name           neues Blatt anlegen
 #   cheat refresh [-f]         holen und Bilder neu erzeugen, falls nötig (-f = immer)
 #   cheat off                  ursprünglichen Hintergrund wiederherstellen (auf diesem Rechner)
-#   cheat hotkeys [remove]     Tastenkürzel in KDE einrichten bzw. entfernen
+#   cheat hotkeys [remove]     Tastenkürzel in KDE eintragen bzw. entfernen (wirkt nach Neuanmeldung)
 #
+# Alles steht in EINER Datei cheat.md. Ein Blatt beginnt mit "## N name", Einträge: "007 befehl # erklärung"
+# (getrennt wird beim letzten " # "). Nummern gelten über alle Blätter.
 # Jede Änderung: pull → ändern → commit → push → Bilder hier und per SSH auf dem anderen Rechner.
-# Einträge: "007 befehl # erklärung" (getrennt wird beim letzten " # "). Nummern gelten über alle Blätter.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-SHEETS="$REPO/sheets"
+FILE="$REPO/cheat.md"
 DISPLAY_HOSTS="mango jupiter"          # hier wird der Hintergrund gesetzt
 HOST="$(hostname | tr '[:upper:]' '[:lower:]')"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/cheat"
 WALLDIR="${XDG_DATA_HOME:-$HOME/.local/share}/cheat"
 
-usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 die()   { echo "cheat: $*" >&2; exit 1; }
 g()     { git -C "$REPO" "$@"; }
 
-# --- Blätter -----------------------------------------------------------------
-sheet_list() {   # "N name" pro Blatt, nach Nummer sortiert
-    local f b
-    for f in "$SHEETS"/*.md; do
-        [ -e "$f" ] || continue
-        b=$(basename "$f" .md); echo "${b%%-*} ${b#*-}"
-    done | sort -n
+# --- Blätter (Abschnitte "## N name" in cheat.md) -----------------------------
+sheet_list() {   # "N name" pro Blatt, in Datei-Reihenfolge
+    [ -f "$FILE" ] || return 0
+    awk '/^## [0-9]+ /{print $2, $3}' "$FILE"
 }
 
-sheet_file() {   # $1 = Nummer → Pfad
-    local f
-    f=$(compgen -G "$SHEETS/$1-*.md" | head -1) || true
-    [ -n "$f" ] || die "Blatt $1 gibt es nicht (cheat sheets)"
-    echo "$f"
+has_sheet() { sheet_list | awk -v n="$1" '$1==n{f=1} END{exit !f}'; }
+need_sheet() { has_sheet "$1" || die "Blatt $1 gibt es nicht (cheat sheets)"; }
+sheet_name() { sheet_list | awk -v n="$1" '$1==n{print $2}'; }
+
+section() {   # Einträge von Blatt N (ohne Überschrift, ohne Leerzeilen)
+    awk -v n="$1" '/^## /{s=($2==n); next} s && NF' "$FILE"
+}
+
+header_line() {   # Zeilennummer der Überschrift von Blatt N
+    awk -v n="$1" '/^## /&&$2==n{print NR; exit}' "$FILE"
 }
 
 current() {   # gerade gezeigtes Blatt (pro Rechner), fällt auf das erste zurück
     local n; n=$(cat "$STATE/current" 2>/dev/null || true)
-    if [ -z "$n" ] || ! compgen -G "$SHEETS/$n-*.md" >/dev/null; then
-        n=$(sheet_list | head -1 | cut -d' ' -f1)
-    fi
+    if [ -z "$n" ] || ! has_sheet "$n"; then n=$(sheet_list | head -1 | cut -d' ' -f1); fi
     echo "${n:-1}"
 }
 
@@ -58,9 +59,9 @@ sync_pull() {
 }
 
 commit_push() {   # $1 = Commit-Message
-    if [ -z "$(g status --porcelain -- sheets)" ]; then echo "keine Änderung"; return 1; fi
-    g add -A sheets
-    g commit --quiet -m "$1" -- sheets
+    if [ -z "$(g status --porcelain -- cheat.md)" ]; then echo "keine Änderung"; return 1; fi
+    g add cheat.md
+    g commit --quiet -m "$1" -- cheat.md
     g push --quiet 2>/dev/null || echo "⚠ push fehlgeschlagen (offline?), später: git -C ~/git/cheat push" >&2
     return 0
 }
@@ -80,24 +81,31 @@ after_change() {   # Bilder aktualisieren: hier sofort, auf den anderen Rechnern
 }
 
 # --- Einträge ----------------------------------------------------------------
-max_id() { cat "$SHEETS"/*.md 2>/dev/null | grep -oE '^[0-9]{3}' | sort -n | tail -1 || true; }
+max_id() { grep -oE '^[0-9]{3}' "$FILE" 2>/dev/null | sort -n | tail -1 || true; }
 next_id() { local m; m=$(max_id); printf '%03d' $(( 10#${m:-0} + 1 )); }
 
-normalize() {   # $1 = Datei. Zeilen ohne ID bekommen eine, leere Zeilen fliegen raus, doppelte IDs melden
-    local file="$1" tmp m n line
-    tmp=$(mktemp); m=$(max_id); n=$(( 10#${m:-0} ))
-    while IFS= read -r line || [ -n "$line" ]; do
-        line="${line%$'\r'}"
-        [[ "$line" =~ ^[[:space:]]*$ ]] && continue
-        if [[ "$line" =~ ^[0-9]{3}[[:space:]] ]]; then
-            echo "$line"
-        else
-            n=$((n + 1)); printf '%03d %s\n' "$n" "$(sed 's/^[[:space:]]*//' <<<"$line")"
-        fi
-    done <"$file" >"$tmp"
-    cat "$tmp" >"$file"; rm -f "$tmp"
+add_entry() {   # $1 = Blatt, $2 = komplette Zeile. Hängt ans Ende des Blatts an.
+    local tmp; tmp=$(mktemp)
+    awk -v n="$1" -v add="$2" '
+        /^## /  { if (s) { print add; done=1 } printf "%s", held; held=""; s=($2==n); print; next }
+        !NF     { held = held $0 "\n"; next }
+                { printf "%s", held; held=""; print }
+        END     { if (s) { print add; done=1 } printf "%s", held; exit !done }' "$FILE" >"$tmp" \
+        || { rm -f "$tmp"; die "Blatt $1 gibt es nicht"; }
+    cat "$tmp" >"$FILE"; rm -f "$tmp"
+}
+
+normalize() {   # Zeilen ohne ID bekommen eine, Überschriften bleiben, Leerzeilen werden aufgeräumt
+    local tmp m; tmp=$(mktemp); m=$(max_id)
+    awk -v n="$(( 10#${m:-0} ))" '
+        { sub(/\r$/, "") }
+        /^## [0-9]+ / { if (out) print ""; print; out=1; next }
+        /^[[:space:]]*$/ { next }
+        /^[0-9][0-9][0-9][[:space:]]/ { print; out=1; next }
+        { sub(/^[[:space:]]+/, ""); n++; printf "%03d %s\n", n, $0; out=1 }' "$FILE" >"$tmp"
+    cat "$tmp" >"$FILE"; rm -f "$tmp"
     local dup
-    dup=$(cat "$SHEETS"/*.md | grep -oE '^[0-9]{3}' | sort | uniq -d | tr '\n' ' ')
+    dup=$(grep -oE '^[0-9]{3}' "$FILE" | sort | uniq -d | tr '\n' ' ')
     [ -z "$dup" ] || echo "⚠ doppelte IDs: $dup" >&2
 }
 
@@ -111,9 +119,10 @@ tabs_line() {   # $1 = aktives Blatt → "1 allgemein · [2 bd] · 3 fd"
 }
 
 list_sheet() {   # $1 = Nummer
-    local f; f=$(sheet_file "$1")
+    need_sheet "$1"
     printf '\e[2m%s\e[0m\n' "$(tabs_line "$1")"
-    if [ ! -s "$f" ]; then echo "(leer) → cheat $1 add 'befehl # erklärung'"; return; fi
+    local sec; sec=$(section "$1")
+    if [ -z "$sec" ]; then echo "(leer) → cheat $1 add 'befehl # erklärung'"; return; fi
     local line id rest cmd note
     while IFS= read -r line; do
         id="${line%% *}"; rest="${line#* }"
@@ -123,19 +132,22 @@ list_sheet() {   # $1 = Nummer
         else
             printf '\e[2m%s\e[0m  %s\n' "$id" "$rest"
         fi
-    done <"$f"
+    done <<<"$sec"
 }
 
-edit_sheet() {   # $1 = Nummer, $2 = Editor (nano|kate)
-    local f; f=$(sheet_file "$1")
+edit_file() {   # $1 = Blatt (Cursor springt dorthin), $2 = Editor (nano|kate)
+    need_sheet "$1"
+    local line; line=$(( $(header_line "$1") + 1 ))
     if [ "$2" = kate ]; then
         echo "Kate offen: speichern und das Kate-Fenster schließen, dann wird synchronisiert …"
-        kate --new --block "$f" >/dev/null 2>&1
+        kate --new --block --line "$line" "$FILE" >/dev/null 2>&1
+    elif [ -n "${EDITOR:-}" ]; then
+        "$EDITOR" "$FILE"
     else
-        "${EDITOR:-nano}" "$f"
+        nano "+$line" "$FILE"
     fi
-    normalize "$f"
-    commit_push "cheat: edit $(basename "$f" .md)" && { echo "✅ gespeichert"; after_change; } || true
+    normalize
+    commit_push "cheat: edit" && { echo "✅ gespeichert"; after_change; } || true
 }
 
 # --- Bilder (ein Bild pro Blatt und Bildschirmgröße) -------------------------
@@ -189,21 +201,20 @@ refresh() {   # -f = auch ohne Änderung neu erzeugen (und cheat off aufheben)
         awk '$3 !~ /\/cheat\/cheat-/ {print $1, $3}' <<<"$scr" >"$STATE/original"
     fi
     local sizes; sizes=$(awk '{print $2}' <<<"$scr" | sort -u)
-    local index="" n name f tabs size h png
+    local index="" n name tabs size h png sec="$STATE/section.md"
     while read -r n name; do
-        f=$(sheet_file "$n"); tabs=$(tabs_line "$n")
+        section "$n" >"$sec"; tabs=$(tabs_line "$n")
         for size in $sizes; do
-            h=$(cat "$f" "$REPO/render.py" <(echo "$tabs $name $size") | sha1sum | cut -c1-10)
+            h=$(cat "$sec" "$REPO/render.py" <(echo "$tabs $name $size") | sha1sum | cut -c1-10)
             png="$WALLDIR/cheat-$n-$h-$size.png"
-            [ -f "$png" ] || python3 "$REPO/render.py" "$f" "$png" "${size%x*}" "${size#*x}" "$name" "$tabs" \
+            [ -f "$png" ] || python3 "$REPO/render.py" "$sec" "$png" "${size%x*}" "${size#*x}" "$name" "$tabs" \
                 || die "Bild erzeugen ging nicht (Blatt $n, $size)"
             index+="$n $size $png"$'\n'
         done
     done < <(sheet_list)
     printf '%s' "$index" >"$STATE/index.tmp" && mv "$STATE/index.tmp" "$STATE/index"
-    # alte Bilder aufräumen
     local p
-    for p in "$WALLDIR"/cheat-*.png; do
+    for p in "$WALLDIR"/cheat-*.png; do   # alte Bilder aufräumen
         [ -e "$p" ] || continue
         grep -qF " $p" "$STATE/index" || rm -f "$p"
     done
@@ -236,49 +247,41 @@ off() {
     echo "alter Hintergrund wieder da (cheat refresh -f oder Win+Shift+Bild = cheat wieder an)"
 }
 
-# --- Tastenkürzel (KDE, über kglobalaccel) ------------------------------------
-# Qt-Tastencodes: Meta 0x10000000, Shift 0x02000000, Bild↑ 0x01000016, Bild↓ 0x01000017
-HK_DE_SHIFT_DIGITS=('!' '"' '§' '$' '%' '&' '/' '(' ')')   # Shift+1…9 auf deutscher Tastatur
+# --- Tastenkürzel (KDE) --------------------------------------------------------
+# Nur Datei-Einträge (kglobalshortcutsrc + .desktop), KEINE Änderung zur Laufzeit:
+# die Laufzeit-Schnittstelle (kglobalaccel per D-Bus) hat am 11.12. KWin abstürzen lassen.
+# Wirkt nach dem nächsten Ab- und Anmelden.
+HK_IDS=(cheat-next cheat-prev cheat-1 cheat-2 cheat-3 cheat-4 cheat-5 cheat-6 cheat-7 cheat-8 cheat-9)
 
-hk_register() {   # $1 = desktop-Name, $2 = Beschreibung, $3 = Befehl, $4… = Tastencodes
-    local id="$1" desc="$2" cmd="$3"; shift 3
-    local app="$HOME/.local/share/applications/$id"
-    cat >"$app" <<EOF
+hk_entry() {   # $1 = id, $2 = Name, $3 = Befehl, $4 = Tasten
+    cat >"$HOME/.local/share/applications/$1.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=$desc
-Exec=$HOME/.local/bin/cheat $cmd
+Name=$2
+Exec=$HOME/.local/bin/cheat $3
 NoDisplay=true
 EOF
-    local keys="" k
-    for k in "$@"; do keys+="${keys:+, }([$k],)"; done
-    gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
-        --method org.kde.KGlobalAccel.doRegister "['$id', '_launch', '$desc', '$desc']" >/dev/null
-    gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
-        --method org.kde.KGlobalAccel.setForeignShortcutKeys "['$id', '_launch', '$desc', '$desc']" "[$keys]" >/dev/null
+    kwriteconfig6 --file kglobalshortcutsrc --group services --group "$1.desktop" --key _launch "$4"
 }
 
 hotkeys() {
-    local META=$((0x10000000)) SHIFT=$((0x02000000)) i ch code
+    local cfg="$HOME/.config/kglobalshortcutsrc"
+    cp "$cfg" "$cfg.bak-cheat-$(date +%Y%m%d-%H%M%S)"
     if [ "${1:-}" = remove ]; then
-        for id in cheat-next cheat-prev cheat-1 cheat-2 cheat-3 cheat-4 cheat-5 cheat-6 cheat-7 cheat-8 cheat-9; do
-            gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
-                --method org.kde.KGlobalAccel.unregister "$id.desktop" "_launch" >/dev/null 2>&1 || true
+        for id in "${HK_IDS[@]}"; do
+            kwriteconfig6 --file kglobalshortcutsrc --group services --group "$id.desktop" --key _launch --delete
             rm -f "$HOME/.local/share/applications/$id.desktop"
         done
-        kbuildsycoca6 >/dev/null 2>&1 || true
-        echo "Tastenkürzel entfernt"; return
+        sed -i '/^\[services\]\[cheat-[a-z0-9]*\.desktop\]$/{N;/\n$/d}' "$cfg"
+        echo "Tastenkürzel ausgetragen (wirkt nach Neuanmeldung), Sicherung: $cfg.bak-cheat-*"; return
     fi
     mkdir -p "$HOME/.local/share/applications"
-    hk_register cheat-next.desktop "cheat: nächstes Blatt"  "show next" $((META|SHIFT|0x01000017))
-    hk_register cheat-prev.desktop "cheat: voriges Blatt"   "show prev" $((META|SHIFT|0x01000016))
-    for i in 1 2 3 4 5 6 7 8 9; do
-        ch="${HK_DE_SHIFT_DIGITS[$((i-1))]}"; code=$(printf '%d' "'$ch")
-        # beide Varianten: Meta+Shift+1 und Meta+! (je nachdem, wie KDE die Taste meldet)
-        hk_register "cheat-$i.desktop" "cheat: Blatt $i" "show $i" $((META|SHIFT|0x30+i)) $((META|code))
-    done
+    hk_entry cheat-next "cheat: nächstes Blatt" "show next" "Meta+Shift+PgDown"
+    hk_entry cheat-prev "cheat: voriges Blatt"  "show prev" "Meta+Shift+PgUp"
+    local i
+    for i in 1 2 3 4 5 6 7 8 9; do hk_entry "cheat-$i" "cheat: Blatt $i" "show $i" "Meta+Shift+$i"; done
     kbuildsycoca6 >/dev/null 2>&1 || true
-    echo "Tastenkürzel eingerichtet: Win+Shift+Bild↑/↓ blättern, Win+Shift+1–9 springen"
+    echo "Tastenkürzel eingetragen, aktiv nach dem nächsten Ab- und Anmelden. Sicherung: $cfg.bak-cheat-*"
 }
 
 # --- Befehle -----------------------------------------------------------------
@@ -291,27 +294,27 @@ case "$cmd" in
     sheets)
         sync_pull; c=$(current)
         while read -r n name; do
-            cnt=$(grep -c . "$(sheet_file "$n")" || true)
+            cnt=$(section "$n" | grep -c . || true)
             printf '%s %2s %-12s %3s Einträge\n' "$([ "$n" = "$c" ] && echo '▶' || echo ' ')" "$n" "$name" "$cnt"
         done < <(sheet_list) ;;
     add)
         [ $# -gt 0 ] || die "cheat [N] add 'befehl # erklärung'"
         sync_pull
-        f=$(sheet_file "${SHEET:-$(current)}"); id=$(next_id); text="$*"
-        echo "$id $text" >>"$f"
-        commit_push "cheat: add $id" && { echo "✅ $id $text  → $(basename "$f" .md)"; after_change; } ;;
+        n="${SHEET:-$(current)}"; need_sheet "$n"
+        id=$(next_id); text="$*"
+        add_entry "$n" "$id $text"
+        commit_push "cheat: add $id" && { echo "✅ $id $text  → $n $(sheet_name "$n")"; after_change; } ;;
     rm)
         [ $# -eq 1 ] && [[ "$1" =~ ^[0-9]+$ ]] || die "cheat rm 7"
         sync_pull
         id=$(printf '%03d' $((10#$1)))
-        f=$(grep -lE "^$id( |$)" "$SHEETS"/*.md | head -1) || true
-        [ -n "$f" ] || die "$id gibt es nicht"
-        line=$(grep -E "^$id( |$)" "$f")
-        sed -i -E "/^$id( |$)/d" "$f"
+        line=$(grep -E "^$id( |$)" "$FILE" || true)
+        [ -n "$line" ] || die "$id gibt es nicht"
+        sed -i -E "/^$id( |$)/d" "$FILE"
         commit_push "cheat: rm $id" && { echo "🗑  $line"; after_change; } ;;
     undo)
         sync_pull
-        last=$(g log -1 --format=%H -- sheets) || true
+        last=$(g log -1 --format=%H -- cheat.md) || true
         [ -n "$last" ] || die "nichts zum Rückgängigmachen"
         msg=$(g log -1 --format=%s "$last")
         [[ "$msg" == "cheat: Blätter"* ]] && die "die Umstellung auf Blätter lässt sich nicht per undo zurücknehmen"
@@ -320,15 +323,15 @@ case "$cmd" in
         g push --quiet 2>/dev/null || echo "⚠ push fehlgeschlagen" >&2
         echo "↩  rückgängig: $msg"; after_change ;;
     nano|edit)
-        sync_pull; edit_sheet "${SHEET:-$(current)}" nano ;;
+        sync_pull; edit_file "${SHEET:-$(current)}" nano ;;
     kate)
-        sync_pull; edit_sheet "${SHEET:-$(current)}" kate ;;
+        sync_pull; edit_file "${SHEET:-$(current)}" kate ;;
     new)
         [ $# -eq 2 ] && [[ "$1" =~ ^[0-9]+$ ]] && [[ "$2" =~ ^[a-z0-9_]+$ ]] || die "cheat new 7 name (klein, ohne Leerzeichen)"
         sync_pull
-        compgen -G "$SHEETS/$1-*.md" >/dev/null && die "Blatt $1 gibt es schon"
-        : >"$SHEETS/$1-$2.md"
-        commit_push "cheat: new $1-$2" && { echo "✅ Blatt $1 $2 angelegt"; after_change; } ;;
+        has_sheet "$1" && die "Blatt $1 gibt es schon"
+        printf '\n## %s %s\n' "$1" "$2" >>"$FILE"; normalize
+        commit_push "cheat: new $1 $2" && { echo "✅ Blatt $1 $2 angelegt"; after_change; } ;;
     show)
         show "${1:-}" ;;
     refresh)

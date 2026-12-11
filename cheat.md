@@ -1,3 +1,4 @@
+## 1 allgemein
 001 cheat add 'befehl # erklärung' # neuer Eintrag (ohne Trenner = Notiz)
 002 cheat rm 7 · cheat undo # löschen · letzte Änderung zurück
 003 cheat nano · cheat kate # bearbeiten (Terminal · grafisch), danach wird synchronisiert
@@ -16,3 +17,14 @@
 016 CMS: cd ~/git/sites/chris_static && ./build.sh # src → public bauen
 017 CMS: npx browser-sync public -w # Live-Reload-Server (im Projektordner)
 018 AoC: npm test · npm run dev # vitest · node --watch index.js
+
+## 2 bd
+
+## 3 fd
+
+## 4 cms
+
+## 5 wo
+
+## 6 sdp
+
