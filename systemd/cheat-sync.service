@@ -1,0 +1,6 @@
+[Unit]
+Description=cheat: Änderungen holen und Hintergrund neu erzeugen
+
+[Service]
+Type=oneshot
+ExecStart=%h/git/cheat/cheat refresh

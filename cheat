@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# cheat: Spickzettel als Desktop-Hintergrund (angezeigt auf mango)
+#
+#   cheat                      Liste anzeigen
+#   cheat add 'befehl # erklärung'   neuer Eintrag (ohne " # " = Notiz über die ganze Breite)
+#   cheat rm 007               Eintrag löschen
+#   cheat undo                 letzte Änderung rückgängig (nochmal undo = wiederherstellen)
+#   cheat nano                 Datei bearbeiten; nach Strg+X wird synchronisiert
+#   cheat refresh              (mango) holen und Bild neu erzeugen, falls nötig; -f = immer
+#   cheat off                  (mango) ursprünglichen Hintergrund wiederherstellen
+#
+# Jede Änderung: pull → ändern → commit → push → Bild auf mango.
+# Einträge: "007 befehl # erklärung" (getrennt wird beim letzten " # ").
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+FILE="$REPO/cheat.md"
+DISPLAY_HOST=mango
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/cheat"
+WALLDIR="${XDG_DATA_HOME:-$HOME/.local/share}/cheat"
+ORIGINAL_WALLPAPER="$HOME/Pictures/BackgroundsnIcons/Background.jpg"
+
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+die()   { echo "cheat: $*" >&2; exit 1; }
+g()     { git -C "$REPO" "$@"; }
+
+# --- Git ---------------------------------------------------------------------
+sync_pull() {
+    g pull --quiet --ff-only 2>/dev/null || die "git pull ging nicht (lokale Änderungen in $REPO?)"
+}
+
+commit_push() {   # $1 = Commit-Message
+    [ -f "$FILE" ] || touch "$FILE"
+    if g diff --quiet -- cheat.md && g diff --cached --quiet -- cheat.md \
+       && g ls-files --error-unmatch cheat.md >/dev/null 2>&1; then
+        echo "keine Änderung"; return 1
+    fi
+    g add cheat.md
+    g commit --quiet -m "$1" -- cheat.md
+    g push --quiet 2>/dev/null || echo "⚠ push fehlgeschlagen, nächster Versuch beim nächsten cheat-Befehl" >&2
+    return 0
+}
+
+after_change() {   # Bild aktualisieren: lokal auf mango, sonst per SSH anstoßen
+    if [ "$(hostname)" = "$DISPLAY_HOST" ]; then
+        refresh -f
+    else
+        ssh -o BatchMode=yes -o ConnectTimeout=5 "$DISPLAY_HOST" '~/.local/bin/cheat refresh' >/dev/null 2>&1 \
+            && echo "🖼  mango aktualisiert" \
+            || echo "ℹ mango nicht erreichbar, der Timer holt es dort ab"
+    fi
+}
+
+# --- Einträge ----------------------------------------------------------------
+next_id() {
+    local max
+    max=$(grep -oE '^[0-9]{3}' "$FILE" 2>/dev/null | sort -n | tail -1 || true)
+    printf '%03d' $(( 10#${max:-0} + 1 ))
+}
+
+normalize() {   # Zeilen ohne ID bekommen eine, leere Zeilen fliegen raus, doppelte IDs melden
+    local tmp max n line
+    tmp=$(mktemp)
+    max=$(grep -oE '^[0-9]{3}' "$FILE" 2>/dev/null | sort -n | tail -1 || true)
+    n=$(( 10#${max:-0} ))
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line%$'\r'}"
+        [[ "$line" =~ ^[[:space:]]*$ ]] && continue
+        if [[ "$line" =~ ^[0-9]{3}[[:space:]] ]]; then
+            echo "$line"
+        else
+            n=$((n + 1)); printf '%03d %s\n' "$n" "$(sed 's/^[[:space:]]*//' <<<"$line")"
+        fi
+    done <"$FILE" >"$tmp"
+    mv "$tmp" "$FILE"
+    local dup
+    dup=$(grep -oE '^[0-9]{3}' "$FILE" | sort | uniq -d | tr '\n' ' ')
+    [ -z "$dup" ] || echo "⚠ doppelte IDs: $dup" >&2
+}
+
+show() {
+    if [ ! -s "$FILE" ]; then echo "(leer) → cheat add 'befehl # erklärung'"; return; fi
+    local id rest cmd note
+    while IFS= read -r line; do
+        id="${line%% *}"; rest="${line#* }"
+        if [[ "$rest" == *" # "* ]]; then
+            cmd="${rest% # *}"; note="${rest##* # }"
+            printf '\e[2m%s\e[0m  %-38s \e[2m%s\e[0m\n' "$id" "$cmd" "$note"
+        else
+            printf '\e[2m%s\e[0m  %s\n' "$id" "$rest"
+        fi
+    done <"$FILE"
+}
+
+# --- Bild (nur auf mango) ----------------------------------------------------
+set_wallpaper() {
+    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+    plasma-apply-wallpaperimage "$1" >/dev/null 2>&1 || echo "⚠ Hintergrund setzen ging nicht (nicht eingeloggt?)" >&2
+}
+
+refresh() {   # -f = auch ohne Änderung neu erzeugen
+    [ "$(hostname)" = "$DISPLAY_HOST" ] || die "refresh läuft nur auf $DISPLAY_HOST"
+    mkdir -p "$STATE" "$WALLDIR"
+    exec 9>"$STATE/lock"; flock -w 60 9 || die "läuft schon"
+    g fetch --quiet 2>/dev/null || true
+    if [ -n "$(g rev-parse --verify -q '@{u}' 2>/dev/null)" ] && \
+       [ "$(g rev-list --count 'HEAD..@{u}')" -gt 0 ]; then
+        g pull --quiet --ff-only || die "pull ging nicht"
+    fi
+    [ -f "$FILE" ] || touch "$FILE"
+    if [ "${1:-}" = "-f" ]; then rm -f "$STATE/off"; elif [ -e "$STATE/off" ]; then return 0; fi
+    local hash; hash=$(cat "$FILE" "$REPO/render.py" | sha1sum | cut -c1-12)
+    if [ "${1:-}" != "-f" ] && [ "$(cat "$STATE/rendered" 2>/dev/null)" = "$hash" ]; then
+        return 0
+    fi
+    local png="$WALLDIR/cheat-$hash.png"
+    python3 "$REPO/render.py" "$FILE" "$png" || die "Bild erzeugen ging nicht"
+    find "$WALLDIR" -name 'cheat-*.png' ! -name "cheat-$hash.png" -delete
+    set_wallpaper "$png"
+    echo "$hash" >"$STATE/rendered"
+}
+
+# --- Befehle -----------------------------------------------------------------
+cmd="${1:-list}"; shift || true
+case "$cmd" in
+    list|ls)
+        sync_pull; show ;;
+    add)
+        [ $# -gt 0 ] || die "cheat add 'befehl # erklärung'"
+        sync_pull
+        id=$(next_id); text="$*"
+        echo "$id $text" >>"$FILE"
+        commit_push "cheat: add $id" && { echo "✅ $id $text"; after_change; } ;;
+    rm)
+        [ $# -eq 1 ] || die "cheat rm 007"
+        sync_pull
+        id=$(printf '%03d' $((10#$1))) || die "ID ist eine Zahl, z.B. 007"
+        grep -qE "^$id( |$)" "$FILE" || die "$id gibt es nicht"
+        line=$(grep -E "^$id( |$)" "$FILE")
+        sed -i -E "/^$id( |$)/d" "$FILE"
+        commit_push "cheat: rm $id" && { echo "🗑  $line"; after_change; } ;;
+    undo)
+        sync_pull
+        last=$(g log -1 --format=%H -- cheat.md) || true
+        [ -n "$last" ] || die "nichts zum Rückgängigmachen"
+        msg=$(g log -1 --format=%s "$last")
+        if g cat-file -e "$last^:cheat.md" 2>/dev/null; then g show "$last^:cheat.md" >"$FILE"; else : >"$FILE"; fi
+        commit_push "cheat: undo ($msg)" && { echo "↩  rückgängig: $msg"; after_change; } ;;
+    nano|edit)
+        sync_pull
+        "${EDITOR:-nano}" "$FILE"
+        normalize
+        commit_push "cheat: edit" && { echo "✅ gespeichert"; after_change; } || true ;;
+    refresh)
+        refresh "${1:-}" ;;
+    off)
+        [ "$(hostname)" = "$DISPLAY_HOST" ] || { ssh -o BatchMode=yes "$DISPLAY_HOST" '~/.local/bin/cheat off'; exit; }
+        mkdir -p "$STATE"; touch "$STATE/off"; rm -f "$STATE/rendered"
+        set_wallpaper "$ORIGINAL_WALLPAPER"; echo "alter Hintergrund wieder da (cheat refresh -f = zurück)" ;;
+    -h|--help|help)
+        usage ;;
+    *)
+        usage >&2; exit 2 ;;
+esac
