@@ -6,7 +6,7 @@
 #   cheat rm 7                 Eintrag 007 löschen (egal auf welchem Blatt)
 #   cheat undo                 letzte Änderung rückgängig (nochmal undo = wiederherstellen)
 #   cheat [N] nano | kate      cheat.md bearbeiten (springt zu Blatt N); danach wird synchronisiert
-#   cheat show N|next|prev     Blatt als Hintergrund zeigen (Win+Shift+Bild↑/↓, Win+Shift+1–9)
+#   cheat show N|next|prev     Blatt als Hintergrund zeigen (Win+Shift+Bild↓/↑ = next/prev)
 #   cheat sheets               alle Blätter auflisten
 #   cheat new N name           neues Blatt anlegen
 #   cheat refresh [-f]         holen und Bilder neu erzeugen, falls nötig (-f = immer)
@@ -251,7 +251,7 @@ off() {
 # Nur Datei-Einträge (kglobalshortcutsrc + .desktop), KEINE Änderung zur Laufzeit:
 # die Laufzeit-Schnittstelle (kglobalaccel per D-Bus) hat am 11.12. KWin abstürzen lassen.
 # Wirkt nach dem nächsten Ab- und Anmelden.
-HK_IDS=(cheat-next cheat-prev cheat-1 cheat-2 cheat-3 cheat-4 cheat-5 cheat-6 cheat-7 cheat-8 cheat-9)
+HK_IDS=(cheat-next cheat-prev cheat-1 cheat-2 cheat-3 cheat-4 cheat-5 cheat-6 cheat-7 cheat-8 cheat-9)   # 1–9: alte Einträge, nur noch zum Austragen
 
 hk_entry() {   # $1 = id, $2 = Name, $3 = Befehl, $4 = Tasten
     cat >"$HOME/.local/share/applications/$1.desktop" <<EOF
@@ -278,8 +278,6 @@ hotkeys() {
     mkdir -p "$HOME/.local/share/applications"
     hk_entry cheat-next "cheat: nächstes Blatt" "show next" "Meta+Shift+PgDown"
     hk_entry cheat-prev "cheat: voriges Blatt"  "show prev" "Meta+Shift+PgUp"
-    local i
-    for i in 1 2 3 4 5 6 7 8 9; do hk_entry "cheat-$i" "cheat: Blatt $i" "show $i" "Meta+Shift+$i"; done
     kbuildsycoca6 >/dev/null 2>&1 || true
     echo "Tastenkürzel eingetragen, aktiv nach dem nächsten Ab- und Anmelden. Sicherung: $cfg.bak-cheat-*"
 }

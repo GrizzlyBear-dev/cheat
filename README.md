@@ -14,7 +14,7 @@ cheat off / cheat refresh -f           # alter Hintergrund / cheat wieder an (pr
 cheat hotkeys [remove]                 # Tastenkürzel eintragen / austragen (wirkt nach Neuanmeldung)
 ```
 
-**Tasten:** Win+Shift+Bild↓ / Bild↑ = nächstes / voriges Blatt · Win+Shift+1–9 = direkt zu Blatt N.
+**Tasten:** Win+Shift+Bild↓ / Bild↑ = nächstes / voriges Blatt. Direkt springen: `cheat show N`.
 
 - Format in `cheat.md`:
   ```
