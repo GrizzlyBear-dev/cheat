@@ -1,6 +1,6 @@
 001 cheat add 'befehl # erklärung' # neuer Eintrag (ohne Trenner = Notiz)
 002 cheat rm 7 · cheat undo # löschen · letzte Änderung zurück
-003 cheat nano # bearbeiten, nach Strg+X wird synchronisiert
+003 cheat nano · cheat kate # bearbeiten (Terminal · grafisch), danach wird synchronisiert
 004 cheat off · cheat refresh -f # alter Hintergrund · cheat wieder an
 005 gitok -f # AUFSTEHEN 1: was ist wo offen?
 006 git add -A && git commit -m "…" && git push # AUFSTEHEN 2: in jedem Repo, das gitok meldet
