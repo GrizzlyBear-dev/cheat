@@ -13,18 +13,18 @@ CSS = """
 *{margin:0;padding:0;box-sizing:border-box}
 html,body{width:%(w)dpx;height:%(h)dpx;overflow:hidden}
 body{background:#161616;font-family:'DejaVu Sans Mono',monospace;color:#bdbdbd}
-h1{position:absolute;left:110px;top:80px;font-size:15px;letter-spacing:.35em;color:#555;font-weight:normal}
-#list{position:absolute;left:110px;right:110px;top:130px;bottom:90px;
-      column-count:2;column-gap:120px;column-fill:auto;list-style:none;font-size:var(--fs,15px)}
-li{display:grid;grid-template-columns:3.4em 21em 1fr;line-height:1.9;break-inside:avoid}
+h1{position:absolute;left:5.7vw;top:6.6vh;font-size:15px;letter-spacing:.35em;color:#555;font-weight:normal}
+#list{position:absolute;left:5.7vw;right:5.7vw;top:10.8vh;bottom:7.5vh;
+      column-count:2;column-gap:6.25vw;column-fill:auto;list-style:none;font-size:var(--fs,15px)}
+li{display:grid;grid-template-columns:3.4em minmax(0,44%%) 1fr;line-height:1.9;break-inside:avoid}
 li.note{grid-template-columns:3.4em 1fr}
 .id{color:#555}.cmd{color:#e6e6e6;overflow-wrap:anywhere;padding-right:1em}.txt{color:#7a7a7a}
 li.note .txt{color:#d0d0d0}
-.empty{position:absolute;left:110px;top:130px;color:#444;font-size:15px}
+.empty{position:absolute;left:5.7vw;top:10.8vh;color:#444;font-size:15px}
 """
 
 FIT = """<script>
-const l=document.getElementById('list');let fs=15;
+const l=document.getElementById('list');let fs=Math.max(11,Math.round(innerWidth/128));l.style.setProperty('--fs',fs+'px');
 while(l && l.scrollWidth>l.clientWidth+2 && fs>8){fs-=.5;l.style.setProperty('--fs',fs+'px');}
 </script>"""
 

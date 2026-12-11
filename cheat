@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# cheat: Spickzettel als Desktop-Hintergrund (angezeigt auf mango)
+# cheat: Spickzettel als Desktop-Hintergrund (auf mango und jupiter)
 #
 #   cheat                      Liste anzeigen
 #   cheat add 'befehl # erklärung'   neuer Eintrag (ohne " # " = Notiz über die ganze Breite)
 #   cheat rm 007               Eintrag löschen
 #   cheat undo                 letzte Änderung rückgängig (nochmal undo = wiederherstellen)
 #   cheat nano                 Datei bearbeiten; nach Strg+X wird synchronisiert
-#   cheat refresh              (mango) holen und Bild neu erzeugen, falls nötig; -f = immer
-#   cheat off                  (mango) ursprünglichen Hintergrund wiederherstellen
+#   cheat refresh              holen und Bild neu erzeugen, falls nötig; -f = immer
+#   cheat off                  ursprünglichen Hintergrund wiederherstellen (auf diesem Rechner)
 #
-# Jede Änderung: pull → ändern → commit → push → Bild auf mango.
+# Jede Änderung: pull → ändern → commit → push → Bild hier und per SSH auf dem anderen Rechner.
 # Einträge: "007 befehl # erklärung" (getrennt wird beim letzten " # ").
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 FILE="$REPO/cheat.md"
-DISPLAY_HOST=mango
+DISPLAY_HOSTS="mango jupiter"          # hier wird der Hintergrund gesetzt
+HOST="$(hostname | tr '[:upper:]' '[:lower:]')"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/cheat"
 WALLDIR="${XDG_DATA_HOME:-$HOME/.local/share}/cheat"
-ORIGINAL_WALLPAPER="$HOME/Pictures/BackgroundsnIcons/Background.jpg"
 
 usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
 die()   { echo "cheat: $*" >&2; exit 1; }
@@ -37,18 +37,21 @@ commit_push() {   # $1 = Commit-Message
     fi
     g add cheat.md
     g commit --quiet -m "$1" -- cheat.md
-    g push --quiet 2>/dev/null || echo "⚠ push fehlgeschlagen, nächster Versuch beim nächsten cheat-Befehl" >&2
+    g push --quiet 2>/dev/null || echo "⚠ push fehlgeschlagen (offline?), später: git -C ~/git/cheat push" >&2
     return 0
 }
 
-after_change() {   # Bild aktualisieren: lokal auf mango, sonst per SSH anstoßen
-    if [ "$(hostname)" = "$DISPLAY_HOST" ]; then
-        refresh -f
-    else
-        ssh -o BatchMode=yes -o ConnectTimeout=5 "$DISPLAY_HOST" '~/.local/bin/cheat refresh' >/dev/null 2>&1 \
-            && echo "🖼  mango aktualisiert" \
-            || echo "ℹ mango nicht erreichbar, der Timer holt es dort ab"
-    fi
+is_display_host() { [[ " $DISPLAY_HOSTS " == *" ${1:-$HOST} "* ]]; }
+
+after_change() {   # Bild aktualisieren: hier sofort, auf den anderen Rechnern per SSH (sonst Timer)
+    is_display_host && refresh
+    local h
+    for h in $DISPLAY_HOSTS; do
+        [ "$h" = "$HOST" ] && continue
+        ssh -o BatchMode=yes -o ConnectTimeout=5 "$h" '~/.local/bin/cheat refresh' >/dev/null 2>&1 \
+            && echo "🖼  $h aktualisiert" \
+            || echo "ℹ $h nicht erreichbar, der Timer holt es dort ab"
+    done
 }
 
 # --- Einträge ----------------------------------------------------------------
@@ -92,15 +95,30 @@ show() {
     done <"$FILE"
 }
 
-# --- Bild (nur auf mango) ----------------------------------------------------
-set_wallpaper() {
+# --- Bild (auf mango und jupiter, ein Bild pro Bildschirm) -------------------
+plasma() {   # Plasma-Skript ausführen (geht auch per SSH und im Timer)
     export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
     export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
-    plasma-apply-wallpaperimage "$1" >/dev/null 2>&1 || echo "⚠ Hintergrund setzen ging nicht (nicht eingeloggt?)" >&2
+    qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$1"
 }
 
-refresh() {   # -f = auch ohne Änderung neu erzeugen
-    [ "$(hostname)" = "$DISPLAY_HOST" ] || die "refresh läuft nur auf $DISPLAY_HOST"
+screens() {   # Ausgabe: "<screen> <breite>x<höhe> <bild>" pro Bildschirm
+    plasma 'var o=""; desktops().forEach(function(d){var g=screenGeometry(d.screen);
+        d.currentConfigGroup=["Wallpaper","org.kde.image","General"];
+        o+=d.screen+" "+g.width+"x"+g.height+" "+d.readConfig("Image")+"\n";}); print(o);' | grep -E '^[0-9]+ '
+}
+
+set_images() {   # stdin: Zeilen "<screen> <bild>"; setzt pro Bildschirm das Bild
+    local js='var m={};' s img
+    while read -r s img; do js+="m[$s]=\"$img\";"; done
+    plasma "$js"'desktops().forEach(function(d){ if(m[d.screen]===undefined) return;
+        d.wallpaperPlugin="org.kde.image";
+        d.currentConfigGroup=["Wallpaper","org.kde.image","General"];
+        d.writeConfig("Image", m[d.screen]); });' >/dev/null
+}
+
+refresh() {   # -f = auch ohne Änderung neu erzeugen (und cheat off aufheben)
+    is_display_host || die "refresh läuft nur auf: $DISPLAY_HOSTS"
     mkdir -p "$STATE" "$WALLDIR"
     exec 9>"$STATE/lock"; flock -w 60 9 || die "läuft schon"
     g fetch --quiet 2>/dev/null || true
@@ -110,15 +128,33 @@ refresh() {   # -f = auch ohne Änderung neu erzeugen
     fi
     [ -f "$FILE" ] || touch "$FILE"
     if [ "${1:-}" = "-f" ]; then rm -f "$STATE/off"; elif [ -e "$STATE/off" ]; then return 0; fi
-    local hash; hash=$(cat "$FILE" "$REPO/render.py" | sha1sum | cut -c1-12)
+
+    local scr; scr=$(screens) || die "Plasma nicht erreichbar (nicht eingeloggt?)"
+    local hash; hash=$(cat "$FILE" "$REPO/render.py" <(cut -d' ' -f1,2 <<<"$scr") | sha1sum | cut -c1-12)
     if [ "${1:-}" != "-f" ] && [ "$(cat "$STATE/rendered" 2>/dev/null)" = "$hash" ]; then
         return 0
     fi
-    local png="$WALLDIR/cheat-$hash.png"
-    python3 "$REPO/render.py" "$FILE" "$png" || die "Bild erzeugen ging nicht"
-    find "$WALLDIR" -name 'cheat-*.png' ! -name "cheat-$hash.png" -delete
-    set_wallpaper "$png"
+    # Original-Hintergründe einmalig merken (nie ein cheat-Bild als Original speichern)
+    if [ ! -s "$STATE/original" ]; then
+        awk '$3 !~ /\/cheat\/cheat-/ {print $1, $3}' <<<"$scr" >"$STATE/original"
+    fi
+    local s size img png map=""
+    while read -r s size img; do
+        png="$WALLDIR/cheat-$hash-$size.png"
+        [ -f "$png" ] || python3 "$REPO/render.py" "$FILE" "$png" "${size%x*}" "${size#*x}" \
+            || die "Bild erzeugen ging nicht ($size)"
+        map+="$s file://$png"$'\n'
+    done <<<"$scr"
+    printf '%s' "$map" | set_images
+    find "$WALLDIR" -name 'cheat-*.png' ! -name "cheat-$hash-*.png" -delete
     echo "$hash" >"$STATE/rendered"
+}
+
+off() {
+    [ -s "$STATE/original" ] || die "kein gespeicherter Original-Hintergrund"
+    touch "$STATE/off"; rm -f "$STATE/rendered"
+    set_images <"$STATE/original"
+    echo "alter Hintergrund wieder da (cheat refresh -f = cheat wieder an)"
 }
 
 # --- Befehle -----------------------------------------------------------------
@@ -155,9 +191,8 @@ case "$cmd" in
     refresh)
         refresh "${1:-}" ;;
     off)
-        [ "$(hostname)" = "$DISPLAY_HOST" ] || { ssh -o BatchMode=yes "$DISPLAY_HOST" '~/.local/bin/cheat off'; exit; }
-        mkdir -p "$STATE"; touch "$STATE/off"; rm -f "$STATE/rendered"
-        set_wallpaper "$ORIGINAL_WALLPAPER"; echo "alter Hintergrund wieder da (cheat refresh -f = zurück)" ;;
+        is_display_host || die "off läuft nur auf: $DISPLAY_HOSTS"
+        off ;;
     -h|--help|help)
         usage ;;
     *)
