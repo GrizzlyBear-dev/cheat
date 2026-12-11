@@ -1,29 +1,56 @@
 #!/usr/bin/env bash
-# cheat: Spickzettel als Desktop-Hintergrund (auf mango und jupiter)
+# cheat: Spickzettel-Blätter als Desktop-Hintergrund (auf mango und jupiter)
 #
-#   cheat                      Liste anzeigen
-#   cheat add 'befehl # erklärung'   neuer Eintrag (ohne " # " = Notiz über die ganze Breite)
-#   cheat rm 007               Eintrag löschen
+#   cheat [N]                  Blatt anzeigen (ohne N: das gerade gezeigte)
+#   cheat [N] add 'befehl # erklärung'   neuer Eintrag (ohne " # " = Notiz über die ganze Breite)
+#   cheat rm 7                 Eintrag 007 löschen (egal auf welchem Blatt)
 #   cheat undo                 letzte Änderung rückgängig (nochmal undo = wiederherstellen)
-#   cheat nano                 Datei bearbeiten; nach Strg+X wird synchronisiert
-#   cheat kate                 grafisch bearbeiten; nach Schließen des Fensters wird synchronisiert
-#   cheat refresh              holen und Bild neu erzeugen, falls nötig; -f = immer
+#   cheat [N] nano | kate      Blatt bearbeiten; nach dem Schließen wird synchronisiert
+#   cheat show N|next|prev     Blatt als Hintergrund zeigen (Win+Shift+Bild↑/↓, Win+Shift+1–9)
+#   cheat sheets               alle Blätter auflisten
+#   cheat new N name           neues Blatt anlegen
+#   cheat refresh [-f]         holen und Bilder neu erzeugen, falls nötig (-f = immer)
 #   cheat off                  ursprünglichen Hintergrund wiederherstellen (auf diesem Rechner)
+#   cheat hotkeys [remove]     Tastenkürzel in KDE einrichten bzw. entfernen
 #
-# Jede Änderung: pull → ändern → commit → push → Bild hier und per SSH auf dem anderen Rechner.
-# Einträge: "007 befehl # erklärung" (getrennt wird beim letzten " # ").
+# Jede Änderung: pull → ändern → commit → push → Bilder hier und per SSH auf dem anderen Rechner.
+# Einträge: "007 befehl # erklärung" (getrennt wird beim letzten " # "). Nummern gelten über alle Blätter.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-FILE="$REPO/cheat.md"
+SHEETS="$REPO/sheets"
 DISPLAY_HOSTS="mango jupiter"          # hier wird der Hintergrund gesetzt
 HOST="$(hostname | tr '[:upper:]' '[:lower:]')"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/cheat"
 WALLDIR="${XDG_DATA_HOME:-$HOME/.local/share}/cheat"
 
-usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; }
 die()   { echo "cheat: $*" >&2; exit 1; }
 g()     { git -C "$REPO" "$@"; }
+
+# --- Blätter -----------------------------------------------------------------
+sheet_list() {   # "N name" pro Blatt, nach Nummer sortiert
+    local f b
+    for f in "$SHEETS"/*.md; do
+        [ -e "$f" ] || continue
+        b=$(basename "$f" .md); echo "${b%%-*} ${b#*-}"
+    done | sort -n
+}
+
+sheet_file() {   # $1 = Nummer → Pfad
+    local f
+    f=$(compgen -G "$SHEETS/$1-*.md" | head -1) || true
+    [ -n "$f" ] || die "Blatt $1 gibt es nicht (cheat sheets)"
+    echo "$f"
+}
+
+current() {   # gerade gezeigtes Blatt (pro Rechner), fällt auf das erste zurück
+    local n; n=$(cat "$STATE/current" 2>/dev/null || true)
+    if [ -z "$n" ] || ! compgen -G "$SHEETS/$n-*.md" >/dev/null; then
+        n=$(sheet_list | head -1 | cut -d' ' -f1)
+    fi
+    echo "${n:-1}"
+}
 
 # --- Git ---------------------------------------------------------------------
 sync_pull() {
@@ -31,20 +58,17 @@ sync_pull() {
 }
 
 commit_push() {   # $1 = Commit-Message
-    [ -f "$FILE" ] || touch "$FILE"
-    if g diff --quiet -- cheat.md && g diff --cached --quiet -- cheat.md \
-       && g ls-files --error-unmatch cheat.md >/dev/null 2>&1; then
-        echo "keine Änderung"; return 1
-    fi
-    g add cheat.md
-    g commit --quiet -m "$1" -- cheat.md
+    if [ -z "$(g status --porcelain -- sheets)" ]; then echo "keine Änderung"; return 1; fi
+    g add -A sheets
+    g commit --quiet -m "$1" -- sheets
     g push --quiet 2>/dev/null || echo "⚠ push fehlgeschlagen (offline?), später: git -C ~/git/cheat push" >&2
     return 0
 }
 
 is_display_host() { [[ " $DISPLAY_HOSTS " == *" ${1:-$HOST} "* ]]; }
 
-after_change() {   # Bild aktualisieren: hier sofort, auf den anderen Rechnern per SSH (sonst Timer)
+after_change() {   # Bilder aktualisieren: hier sofort, auf den anderen Rechnern per SSH (sonst Timer)
+    [ -n "${CHEAT_NODISPLAY:-}" ] && return 0
     is_display_host && refresh
     local h
     for h in $DISPLAY_HOSTS; do
@@ -56,17 +80,12 @@ after_change() {   # Bild aktualisieren: hier sofort, auf den anderen Rechnern p
 }
 
 # --- Einträge ----------------------------------------------------------------
-next_id() {
-    local max
-    max=$(grep -oE '^[0-9]{3}' "$FILE" 2>/dev/null | sort -n | tail -1 || true)
-    printf '%03d' $(( 10#${max:-0} + 1 ))
-}
+max_id() { cat "$SHEETS"/*.md 2>/dev/null | grep -oE '^[0-9]{3}' | sort -n | tail -1 || true; }
+next_id() { local m; m=$(max_id); printf '%03d' $(( 10#${m:-0} + 1 )); }
 
-normalize() {   # Zeilen ohne ID bekommen eine, leere Zeilen fliegen raus, doppelte IDs melden
-    local tmp max n line
-    tmp=$(mktemp)
-    max=$(grep -oE '^[0-9]{3}' "$FILE" 2>/dev/null | sort -n | tail -1 || true)
-    n=$(( 10#${max:-0} ))
+normalize() {   # $1 = Datei. Zeilen ohne ID bekommen eine, leere Zeilen fliegen raus, doppelte IDs melden
+    local file="$1" tmp m n line
+    tmp=$(mktemp); m=$(max_id); n=$(( 10#${m:-0} ))
     while IFS= read -r line || [ -n "$line" ]; do
         line="${line%$'\r'}"
         [[ "$line" =~ ^[[:space:]]*$ ]] && continue
@@ -75,16 +94,27 @@ normalize() {   # Zeilen ohne ID bekommen eine, leere Zeilen fliegen raus, doppe
         else
             n=$((n + 1)); printf '%03d %s\n' "$n" "$(sed 's/^[[:space:]]*//' <<<"$line")"
         fi
-    done <"$FILE" >"$tmp"
-    mv "$tmp" "$FILE"
+    done <"$file" >"$tmp"
+    cat "$tmp" >"$file"; rm -f "$tmp"
     local dup
-    dup=$(grep -oE '^[0-9]{3}' "$FILE" | sort | uniq -d | tr '\n' ' ')
+    dup=$(cat "$SHEETS"/*.md | grep -oE '^[0-9]{3}' | sort | uniq -d | tr '\n' ' ')
     [ -z "$dup" ] || echo "⚠ doppelte IDs: $dup" >&2
 }
 
-show() {
-    if [ ! -s "$FILE" ]; then echo "(leer) → cheat add 'befehl # erklärung'"; return; fi
-    local id rest cmd note
+tabs_line() {   # $1 = aktives Blatt → "1 allgemein · [2 bd] · 3 fd"
+    local n name out=""
+    while read -r n name; do
+        [ -n "$out" ] && out+=" · "
+        if [ "$n" = "$1" ]; then out+="[$n $name]"; else out+="$n $name"; fi
+    done < <(sheet_list)
+    echo "$out"
+}
+
+list_sheet() {   # $1 = Nummer
+    local f; f=$(sheet_file "$1")
+    printf '\e[2m%s\e[0m\n' "$(tabs_line "$1")"
+    if [ ! -s "$f" ]; then echo "(leer) → cheat $1 add 'befehl # erklärung'"; return; fi
+    local line id rest cmd note
     while IFS= read -r line; do
         id="${line%% *}"; rest="${line#* }"
         if [[ "$rest" == *" # "* ]]; then
@@ -93,23 +123,35 @@ show() {
         else
             printf '\e[2m%s\e[0m  %s\n' "$id" "$rest"
         fi
-    done <"$FILE"
+    done <"$f"
 }
 
-# --- Bild (auf mango und jupiter, ein Bild pro Bildschirm) -------------------
-plasma() {   # Plasma-Skript ausführen (geht auch per SSH und im Timer)
+edit_sheet() {   # $1 = Nummer, $2 = Editor (nano|kate)
+    local f; f=$(sheet_file "$1")
+    if [ "$2" = kate ]; then
+        echo "Kate offen: speichern und das Kate-Fenster schließen, dann wird synchronisiert …"
+        kate --new --block "$f" >/dev/null 2>&1
+    else
+        "${EDITOR:-nano}" "$f"
+    fi
+    normalize "$f"
+    commit_push "cheat: edit $(basename "$f" .md)" && { echo "✅ gespeichert"; after_change; } || true
+}
+
+# --- Bilder (ein Bild pro Blatt und Bildschirmgröße) -------------------------
+plasma() {   # Plasma-Skript ausführen (geht auch per SSH, im Timer und per Tastenkürzel)
     export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
     export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
     qdbus6 org.kde.plasmashell /PlasmaShell org.kde.PlasmaShell.evaluateScript "$1"
 }
 
-screens() {   # Ausgabe: "<screen> <breite>x<höhe> <bild>" pro Bildschirm
+screens() {   # "<screen> <breite>x<höhe> <bild>" pro Bildschirm
     plasma 'var o=""; desktops().forEach(function(d){var g=screenGeometry(d.screen);
         d.currentConfigGroup=["Wallpaper","org.kde.image","General"];
         o+=d.screen+" "+g.width+"x"+g.height+" "+d.readConfig("Image")+"\n";}); print(o);' | grep -E '^[0-9]+ '
 }
 
-set_images() {   # stdin: Zeilen "<screen> <bild>"; setzt pro Bildschirm das Bild
+set_images() {   # stdin: Zeilen "<screen> <bild>"
     local js='var m={};' s img
     while read -r s img; do js+="m[$s]=\"$img\";"; done
     plasma "$js"'desktops().forEach(function(d){ if(m[d.screen]===undefined) return;
@@ -118,88 +160,184 @@ set_images() {   # stdin: Zeilen "<screen> <bild>"; setzt pro Bildschirm das Bil
         d.writeConfig("Image", m[d.screen]); });' >/dev/null
 }
 
+apply_sheet() {   # $1 = Nummer, $2 = Bildschirme (aus screens). Setzt die vorab erzeugten Bilder.
+    local n="$1" scr="$2" s size img png map=""
+    while read -r s size img; do
+        png=$(awk -v n="$n" -v z="$size" '$1==n && $2==z {print $3}' "$STATE/index" 2>/dev/null)
+        [ -n "$png" ] && [ -f "$png" ] || return 1
+        map+="$s file://$png"$'\n'
+    done <<<"$scr"
+    [ "$(cat "$STATE/shown" 2>/dev/null)" = "$map" ] && return 0
+    printf '%s' "$map" | set_images
+    printf '%s' "$map" >"$STATE/shown"
+}
+
 refresh() {   # -f = auch ohne Änderung neu erzeugen (und cheat off aufheben)
     is_display_host || die "refresh läuft nur auf: $DISPLAY_HOSTS"
     mkdir -p "$STATE" "$WALLDIR"
-    exec 9>"$STATE/lock"; flock -w 60 9 || die "läuft schon"
+    exec 9>"$STATE/lock"; flock -w 120 9 || die "läuft schon"
     g fetch --quiet 2>/dev/null || true
     if [ -n "$(g rev-parse --verify -q '@{u}' 2>/dev/null)" ] && \
        [ "$(g rev-list --count 'HEAD..@{u}')" -gt 0 ]; then
         g pull --quiet --ff-only || die "pull ging nicht"
     fi
-    [ -f "$FILE" ] || touch "$FILE"
-    if [ "${1:-}" = "-f" ]; then rm -f "$STATE/off"; elif [ -e "$STATE/off" ]; then return 0; fi
+    if [ "${1:-}" = "-f" ]; then rm -f "$STATE/off" "$STATE/shown"; elif [ -e "$STATE/off" ]; then return 0; fi
 
     local scr; scr=$(screens) || die "Plasma nicht erreichbar (nicht eingeloggt?)"
-    local hash; hash=$(cat "$FILE" "$REPO/render.py" <(cut -d' ' -f1,2 <<<"$scr") | sha1sum | cut -c1-12)
-    if [ "${1:-}" != "-f" ] && [ "$(cat "$STATE/rendered" 2>/dev/null)" = "$hash" ]; then
-        return 0
-    fi
     # Original-Hintergründe einmalig merken (nie ein cheat-Bild als Original speichern)
     if [ ! -s "$STATE/original" ]; then
         awk '$3 !~ /\/cheat\/cheat-/ {print $1, $3}' <<<"$scr" >"$STATE/original"
     fi
-    local s size img png map=""
-    while read -r s size img; do
-        png="$WALLDIR/cheat-$hash-$size.png"
-        [ -f "$png" ] || python3 "$REPO/render.py" "$FILE" "$png" "${size%x*}" "${size#*x}" \
-            || die "Bild erzeugen ging nicht ($size)"
-        map+="$s file://$png"$'\n'
-    done <<<"$scr"
-    printf '%s' "$map" | set_images
-    find "$WALLDIR" -name 'cheat-*.png' ! -name "cheat-$hash-*.png" -delete
-    echo "$hash" >"$STATE/rendered"
+    local sizes; sizes=$(awk '{print $2}' <<<"$scr" | sort -u)
+    local index="" n name f tabs size h png
+    while read -r n name; do
+        f=$(sheet_file "$n"); tabs=$(tabs_line "$n")
+        for size in $sizes; do
+            h=$(cat "$f" "$REPO/render.py" <(echo "$tabs $name $size") | sha1sum | cut -c1-10)
+            png="$WALLDIR/cheat-$n-$h-$size.png"
+            [ -f "$png" ] || python3 "$REPO/render.py" "$f" "$png" "${size%x*}" "${size#*x}" "$name" "$tabs" \
+                || die "Bild erzeugen ging nicht (Blatt $n, $size)"
+            index+="$n $size $png"$'\n'
+        done
+    done < <(sheet_list)
+    printf '%s' "$index" >"$STATE/index.tmp" && mv "$STATE/index.tmp" "$STATE/index"
+    # alte Bilder aufräumen
+    local p
+    for p in "$WALLDIR"/cheat-*.png; do
+        [ -e "$p" ] || continue
+        grep -qF " $p" "$STATE/index" || rm -f "$p"
+    done
+    apply_sheet "$(current)" "$scr" || die "Bild für Blatt $(current) fehlt"
+}
+
+show() {   # $1 = N | next | prev
+    is_display_host || die "show läuft nur auf: $DISPLAY_HOSTS"
+    mkdir -p "$STATE"
+    local nums cur target
+    nums=$(sheet_list | cut -d' ' -f1); cur=$(current)
+    case "${1:-}" in
+        next) target=$(awk -v c="$cur" 'p{print; exit} $1==c{p=1}' <<<"$nums")
+              [ -n "$target" ] || target=$(head -1 <<<"$nums") ;;
+        prev) target=$(awk -v c="$cur" '$1==c{print prev; exit} {prev=$1}' <<<"$nums")
+              [ -n "$target" ] || target=$(tail -1 <<<"$nums") ;;
+        ''|*[!0-9]*) die "cheat show N|next|prev" ;;
+        *) grep -qx "$1" <<<"$nums" || die "Blatt $1 gibt es nicht"; target="$1" ;;
+    esac
+    echo "$target" >"$STATE/current"
+    rm -f "$STATE/off"
+    local scr; scr=$(screens) || die "Plasma nicht erreichbar"
+    apply_sheet "$target" "$scr" || { refresh -f >/dev/null; }
 }
 
 off() {
     [ -s "$STATE/original" ] || die "kein gespeicherter Original-Hintergrund"
-    touch "$STATE/off"; rm -f "$STATE/rendered"
+    touch "$STATE/off"; rm -f "$STATE/shown"
     set_images <"$STATE/original"
-    echo "alter Hintergrund wieder da (cheat refresh -f = cheat wieder an)"
+    echo "alter Hintergrund wieder da (cheat refresh -f oder Win+Shift+Bild = cheat wieder an)"
+}
+
+# --- Tastenkürzel (KDE, über kglobalaccel) ------------------------------------
+# Qt-Tastencodes: Meta 0x10000000, Shift 0x02000000, Bild↑ 0x01000016, Bild↓ 0x01000017
+HK_DE_SHIFT_DIGITS=('!' '"' '§' '$' '%' '&' '/' '(' ')')   # Shift+1…9 auf deutscher Tastatur
+
+hk_register() {   # $1 = desktop-Name, $2 = Beschreibung, $3 = Befehl, $4… = Tastencodes
+    local id="$1" desc="$2" cmd="$3"; shift 3
+    local app="$HOME/.local/share/applications/$id"
+    cat >"$app" <<EOF
+[Desktop Entry]
+Type=Application
+Name=$desc
+Exec=$HOME/.local/bin/cheat $cmd
+NoDisplay=true
+EOF
+    local keys="" k
+    for k in "$@"; do keys+="${keys:+, }([$k],)"; done
+    gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
+        --method org.kde.KGlobalAccel.doRegister "['$id', '_launch', '$desc', '$desc']" >/dev/null
+    gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
+        --method org.kde.KGlobalAccel.setForeignShortcutKeys "['$id', '_launch', '$desc', '$desc']" "[$keys]" >/dev/null
+}
+
+hotkeys() {
+    local META=$((0x10000000)) SHIFT=$((0x02000000)) i ch code
+    if [ "${1:-}" = remove ]; then
+        for id in cheat-next cheat-prev cheat-1 cheat-2 cheat-3 cheat-4 cheat-5 cheat-6 cheat-7 cheat-8 cheat-9; do
+            gdbus call --session --dest org.kde.kglobalaccel --object-path /kglobalaccel \
+                --method org.kde.KGlobalAccel.unregister "$id.desktop" "_launch" >/dev/null 2>&1 || true
+            rm -f "$HOME/.local/share/applications/$id.desktop"
+        done
+        kbuildsycoca6 >/dev/null 2>&1 || true
+        echo "Tastenkürzel entfernt"; return
+    fi
+    mkdir -p "$HOME/.local/share/applications"
+    hk_register cheat-next.desktop "cheat: nächstes Blatt"  "show next" $((META|SHIFT|0x01000017))
+    hk_register cheat-prev.desktop "cheat: voriges Blatt"   "show prev" $((META|SHIFT|0x01000016))
+    for i in 1 2 3 4 5 6 7 8 9; do
+        ch="${HK_DE_SHIFT_DIGITS[$((i-1))]}"; code=$(printf '%d' "'$ch")
+        # beide Varianten: Meta+Shift+1 und Meta+! (je nachdem, wie KDE die Taste meldet)
+        hk_register "cheat-$i.desktop" "cheat: Blatt $i" "show $i" $((META|SHIFT|0x30+i)) $((META|code))
+    done
+    kbuildsycoca6 >/dev/null 2>&1 || true
+    echo "Tastenkürzel eingerichtet: Win+Shift+Bild↑/↓ blättern, Win+Shift+1–9 springen"
 }
 
 # --- Befehle -----------------------------------------------------------------
+SHEET=""
+if [[ "${1:-}" =~ ^[0-9]+$ ]]; then SHEET="$1"; shift; fi
 cmd="${1:-list}"; shift || true
 case "$cmd" in
     list|ls)
-        sync_pull; show ;;
+        sync_pull; list_sheet "${SHEET:-$(current)}" ;;
+    sheets)
+        sync_pull; c=$(current)
+        while read -r n name; do
+            cnt=$(grep -c . "$(sheet_file "$n")" || true)
+            printf '%s %2s %-12s %3s Einträge\n' "$([ "$n" = "$c" ] && echo '▶' || echo ' ')" "$n" "$name" "$cnt"
+        done < <(sheet_list) ;;
     add)
-        [ $# -gt 0 ] || die "cheat add 'befehl # erklärung'"
+        [ $# -gt 0 ] || die "cheat [N] add 'befehl # erklärung'"
         sync_pull
-        id=$(next_id); text="$*"
-        echo "$id $text" >>"$FILE"
-        commit_push "cheat: add $id" && { echo "✅ $id $text"; after_change; } ;;
+        f=$(sheet_file "${SHEET:-$(current)}"); id=$(next_id); text="$*"
+        echo "$id $text" >>"$f"
+        commit_push "cheat: add $id" && { echo "✅ $id $text  → $(basename "$f" .md)"; after_change; } ;;
     rm)
-        [ $# -eq 1 ] || die "cheat rm 007"
+        [ $# -eq 1 ] && [[ "$1" =~ ^[0-9]+$ ]] || die "cheat rm 7"
         sync_pull
-        id=$(printf '%03d' $((10#$1))) || die "ID ist eine Zahl, z.B. 007"
-        grep -qE "^$id( |$)" "$FILE" || die "$id gibt es nicht"
-        line=$(grep -E "^$id( |$)" "$FILE")
-        sed -i -E "/^$id( |$)/d" "$FILE"
+        id=$(printf '%03d' $((10#$1)))
+        f=$(grep -lE "^$id( |$)" "$SHEETS"/*.md | head -1) || true
+        [ -n "$f" ] || die "$id gibt es nicht"
+        line=$(grep -E "^$id( |$)" "$f")
+        sed -i -E "/^$id( |$)/d" "$f"
         commit_push "cheat: rm $id" && { echo "🗑  $line"; after_change; } ;;
     undo)
         sync_pull
-        last=$(g log -1 --format=%H -- cheat.md) || true
+        last=$(g log -1 --format=%H -- sheets) || true
         [ -n "$last" ] || die "nichts zum Rückgängigmachen"
         msg=$(g log -1 --format=%s "$last")
-        if g cat-file -e "$last^:cheat.md" 2>/dev/null; then g show "$last^:cheat.md" >"$FILE"; else : >"$FILE"; fi
-        commit_push "cheat: undo ($msg)" && { echo "↩  rückgängig: $msg"; after_change; } ;;
+        [[ "$msg" == "cheat: Blätter"* ]] && die "die Umstellung auf Blätter lässt sich nicht per undo zurücknehmen"
+        g revert --no-commit "$last" 2>/dev/null || { g revert --abort 2>/dev/null; die "undo ging nicht (Konflikt)"; }
+        g commit --quiet -m "cheat: undo ($msg)"
+        g push --quiet 2>/dev/null || echo "⚠ push fehlgeschlagen" >&2
+        echo "↩  rückgängig: $msg"; after_change ;;
     nano|edit)
-        sync_pull
-        "${EDITOR:-nano}" "$FILE"
-        normalize
-        commit_push "cheat: edit" && { echo "✅ gespeichert"; after_change; } || true ;;
+        sync_pull; edit_sheet "${SHEET:-$(current)}" nano ;;
     kate)
+        sync_pull; edit_sheet "${SHEET:-$(current)}" kate ;;
+    new)
+        [ $# -eq 2 ] && [[ "$1" =~ ^[0-9]+$ ]] && [[ "$2" =~ ^[a-z0-9_]+$ ]] || die "cheat new 7 name (klein, ohne Leerzeichen)"
         sync_pull
-        echo "Kate offen: speichern und das Kate-Fenster schließen, dann wird synchronisiert …"
-        kate --new --block "$FILE" >/dev/null 2>&1
-        normalize
-        commit_push "cheat: edit (kate)" && { echo "✅ gespeichert"; after_change; } || true ;;
+        compgen -G "$SHEETS/$1-*.md" >/dev/null && die "Blatt $1 gibt es schon"
+        : >"$SHEETS/$1-$2.md"
+        commit_push "cheat: new $1-$2" && { echo "✅ Blatt $1 $2 angelegt"; after_change; } ;;
+    show)
+        show "${1:-}" ;;
     refresh)
         refresh "${1:-}" ;;
     off)
         is_display_host || die "off läuft nur auf: $DISPLAY_HOSTS"
         off ;;
+    hotkeys)
+        hotkeys "${1:-}" ;;
     -h|--help|help)
         usage ;;
     *)
