@@ -6,6 +6,7 @@
 #   cheat rm 007               Eintrag löschen
 #   cheat undo                 letzte Änderung rückgängig (nochmal undo = wiederherstellen)
 #   cheat nano                 Datei bearbeiten; nach Strg+X wird synchronisiert
+#   cheat kate                 grafisch bearbeiten; nach Schließen des Fensters wird synchronisiert
 #   cheat refresh              holen und Bild neu erzeugen, falls nötig; -f = immer
 #   cheat off                  ursprünglichen Hintergrund wiederherstellen (auf diesem Rechner)
 #
@@ -20,7 +21,7 @@ HOST="$(hostname | tr '[:upper:]' '[:lower:]')"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/cheat"
 WALLDIR="${XDG_DATA_HOME:-$HOME/.local/share}/cheat"
 
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'; }
 die()   { echo "cheat: $*" >&2; exit 1; }
 g()     { git -C "$REPO" "$@"; }
 
@@ -188,6 +189,12 @@ case "$cmd" in
         "${EDITOR:-nano}" "$FILE"
         normalize
         commit_push "cheat: edit" && { echo "✅ gespeichert"; after_change; } || true ;;
+    kate)
+        sync_pull
+        echo "Kate offen: speichern und das Kate-Fenster schließen, dann wird synchronisiert …"
+        kate --new --block "$FILE" >/dev/null 2>&1
+        normalize
+        commit_push "cheat: edit (kate)" && { echo "✅ gespeichert"; after_change; } || true ;;
     refresh)
         refresh "${1:-}" ;;
     off)

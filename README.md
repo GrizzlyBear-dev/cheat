@@ -8,6 +8,7 @@ cheat add 'befehl # erklärung'         # neuer Eintrag (ohne " # " = Notiz)
 cheat rm 7                             # Eintrag 007 löschen
 cheat undo                             # letzte Änderung zurück (nochmal = wieder her)
 cheat nano                             # bearbeiten, nach Strg+X wird synchronisiert
+cheat kate                             # grafisch bearbeiten, nach Schließen des Fensters synchronisiert
 cheat off / cheat refresh -f           # alter Hintergrund / cheat wieder an (pro Rechner)
 ```
 
