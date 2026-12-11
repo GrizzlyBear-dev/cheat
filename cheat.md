@@ -28,18 +28,4 @@
 
 ## 6 sdp
 
-## 7 hotkeys
-019 Win+Shift+Bild↓ / Bild↑ # cheat: nächstes / voriges Blatt
-020 Win+D # Desktop zeigen (cheat lesen) · nochmal = Fenster zurück
-021 cheat show 3 # direkt zu Blatt 3 (Terminal)
-022 Alt+1…9 # tmux: Fenster wählen
-023 Alt+← / Alt+→ # tmux: Fenster verschieben
-024 Alt+↑ / Alt+↓ # tmux: Bereich wechseln (reihum)
-025 Alt+t / Alt+w # tmux: neues Fenster / schließen
-026 Alt+s / Alt+v # tmux: teilen untereinander / nebeneinander
-027 Alt+Shift+S / Alt+Shift+V # tmux: Stand speichern / laden
-028 F12 # Yakuake ein-/ausklappen
-029 Strg+Tab / Strg+Shift+Tab # Yakuake: Tab vor / zurück
-030 FREI LASSEN: Strg+←/→ = Wortsprung in bash/nano · Bild↑/↓ = scrollen in nano/less
-031 BELEGT (KDE): Win+1…9 Programme · Win+F1–F4 Desktops · Win+Bild↑/↓ max/min · Win+Shift+←/→ anderer Bildschirm
-032 BELEGT (Yakuake): Alt+Shift+Pfeile = Fenstergröße · noch frei: Alt+Bild↑/↓, Alt+Shift+1…9
+## 7 
