@@ -28,3 +28,4 @@
 
 ## 6 sdp
 
+## 7 hotkeys
