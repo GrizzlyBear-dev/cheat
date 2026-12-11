@@ -16,3 +16,4 @@
 016 CMS: cd ~/git/sites/chris_static && ./build.sh # src → public bauen
 017 CMS: npx browser-sync public -w # Live-Reload-Server (im Projektordner)
 018 AoC: npm test · npm run dev # vitest · node --watch index.js
+019 test
