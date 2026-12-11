@@ -1,4 +1,4 @@
-001 cheat add 'befehl # erklärung' # neuer Eintrag (ohne " # " = Notiz)
+001 cheat add 'befehl # erklärung' # neuer Eintrag (ohne Trenner = Notiz)
 002 cheat rm 7 · cheat undo # löschen · letzte Änderung zurück
 003 cheat nano # bearbeiten, nach Strg+X wird synchronisiert
 004 cheat off · cheat refresh -f # alter Hintergrund · cheat wieder an
