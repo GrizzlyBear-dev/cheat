@@ -3,9 +3,9 @@
 #
 #   cheat [N]                  Blatt anzeigen (ohne N: das gerade gezeigte)
 #   cheat [N] add 'befehl # erklärung'   neuer Eintrag (ohne " # " = Notiz über die ganze Breite)
-#   cheat add 25 'befehl # …'  Eintrag mit fester Nummer einfügen (zwischen 020 und 030)
-#   cheat renum                alles neu in Zehnerschritten nummerieren (wenn eine Lücke voll ist)
-#   cheat rm 7                 Eintrag 007 löschen (egal auf welchem Blatt)
+#   cheat [N] add 25 'befehl # …'  Eintrag mit fester Nummer einfügen (zwischen 020 und 030)
+#   cheat [N] renum            Blatt neu in Zehnerschritten nummerieren (wenn eine Lücke voll ist)
+#   cheat [N] rm 10            Eintrag 010 löschen (ohne N: auf dem gerade gezeigten Blatt)
 #   cheat undo                 letzte Änderung rückgängig (nochmal undo = wiederherstellen)
 #   cheat [N] nano | kate      cheat.md bearbeiten (springt zu Blatt N); danach wird synchronisiert
 #   cheat show N|next|prev     Blatt als Hintergrund zeigen (Win+Shift+Bild↓/↑ = next/prev)
@@ -16,8 +16,8 @@
 #   cheat hotkeys [remove]     Tastenkürzel in KDE eintragen bzw. entfernen (wirkt nach Neuanmeldung)
 #
 # Alles steht in EINER Datei cheat.md. Ein Blatt beginnt mit "## N name", Einträge: "007 befehl # erklärung"
-# (getrennt wird beim letzten " # "). Nummern gelten über alle Blätter
-# und laufen in Zehnerschritten (010, 020 …), damit dazwischen Platz bleibt. Im Editor: Zeile ohne Nummer an die
+# (getrennt wird beim letzten " # "). Jedes Blatt hat eigene Nummern,
+# sie laufen in Zehnerschritten (010, 020 …), damit dazwischen Platz bleibt. Im Editor: Zeile ohne Nummer an die
 # gewünschte Stelle schreiben, sie bekommt eine Nummer aus der Lücke (Logik in nummern.py).
 # Jede Änderung: pull → ändern → commit → push → Bilder hier und per SSH auf dem anderen Rechner.
 set -euo pipefail
@@ -85,7 +85,7 @@ after_change() {   # Bilder aktualisieren: hier sofort, auf den anderen Rechnern
 }
 
 # --- Einträge ----------------------------------------------------------------
-next_id() { python3 "$REPO/nummern.py" next "$FILE"; }
+next_id() { python3 "$REPO/nummern.py" next "$FILE" "$1"; }   # $1 = Blatt
 
 add_entry() {   # $1 = Blatt, $2 = komplette Zeile. Hängt ans Ende des Blatts an.
     local tmp; tmp=$(mktemp)
@@ -101,7 +101,7 @@ add_entry() {   # $1 = Blatt, $2 = komplette Zeile. Hängt ans Ende des Blatts a
 normalize() {   # Zeilen ohne ID bekommen eine aus der Lücke, Überschriften bleiben, Leerzeilen werden aufgeräumt
     python3 "$REPO/nummern.py" normalize "$FILE"
     local dup
-    dup=$(grep -oE '^[0-9]{3}' "$FILE" | sort | uniq -d | tr '\n' ' ')
+    dup=$(awk '/^## /{s=$2; next} /^[0-9][0-9][0-9]( |$)/ && seen[s,$1]++ {printf "%s (Blatt %s) ", $1, s}' "$FILE")
     [ -z "$dup" ] || echo "⚠ doppelte IDs: $dup" >&2
 }
 
@@ -294,28 +294,31 @@ case "$cmd" in
     add)
         [ $# -gt 0 ] || die "cheat [N] add 'befehl # erklärung'"
         sync_pull
+        n="${SHEET:-$(current)}"; need_sheet "$n"
         if [ $# -ge 2 ] && [[ "$1" =~ ^[0-9]{1,3}$ ]]; then   # feste Nummer: cheat add 25 '…'
             id=$(printf '%03d' $((10#$1))); shift; text="$*"
-            python3 "$REPO/nummern.py" place "$FILE" "$SHEET" "$id" "$text"
-            n=$(awk -v id="$id" '/^## /{s=$2} $1==id{print s; exit}' "$FILE")
+            python3 "$REPO/nummern.py" place "$FILE" "$n" "$id" "$text"
         else
-            n="${SHEET:-$(current)}"; need_sheet "$n"
-            id=$(next_id); text="$*"
+            id=$(next_id "$n"); text="$*"
             add_entry "$n" "$id $text"
         fi
-        commit_push "cheat: add $id" && { echo "✅ $id $text  → $n $(sheet_name "$n")"; after_change; } ;;
+        commit_push "cheat: add $id (Blatt $n)" && { echo "✅ $id $text  → $n $(sheet_name "$n")"; after_change; } ;;
     renum)
         sync_pull
-        python3 "$REPO/nummern.py" renum "$FILE"
-        commit_push "cheat: renum" && { echo "✅ neu nummeriert (zurück: cheat undo)"; after_change; } || true ;;
+        n="${SHEET:-$(current)}"; need_sheet "$n"
+        python3 "$REPO/nummern.py" renum "$FILE" "$n"
+        commit_push "cheat: renum (Blatt $n)" && { echo "✅ Blatt $n $(sheet_name "$n") neu nummeriert (zurück: cheat undo)"; after_change; } || true ;;
     rm)
-        [ $# -eq 1 ] && [[ "$1" =~ ^[0-9]+$ ]] || die "cheat rm 7"
+        [ $# -eq 1 ] && [[ "$1" =~ ^[0-9]+$ ]] || die "cheat [N] rm 10"
         sync_pull
         id=$(printf '%03d' $((10#$1)))
-        line=$(grep -E "^$id( |$)" "$FILE" || true)
-        [ -n "$line" ] || die "$id gibt es nicht"
-        sed -i -E "/^$id( |$)/d" "$FILE"
-        commit_push "cheat: rm $id" && { echo "🗑  $line"; after_change; } ;;
+        n="${SHEET:-$(current)}"; need_sheet "$n"
+        line=$(section "$n" | grep -E "^$id( |$)" || true)
+        [ -n "$line" ] || die "$id gibt es auf Blatt $n $(sheet_name "$n") nicht"
+        tmp=$(mktemp)
+        awk -v n="$n" -v id="$id" '/^## /{s=($2==n)} !(s && $1==id)' "$FILE" >"$tmp"
+        cat "$tmp" >"$FILE"; rm -f "$tmp"
+        commit_push "cheat: rm $id (Blatt $n)" && { echo "🗑  $line  ← $n $(sheet_name "$n")"; after_change; } ;;
     undo)
         sync_pull
         last=$(g log -1 --format=%H -- cheat.md) || true
