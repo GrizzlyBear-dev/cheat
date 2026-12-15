@@ -5,6 +5,8 @@ Spickzettel-Blätter als Desktop-Hintergrund auf **mango und jupiter** (ein Bild
 ```bash
 cheat [N]                              # Blatt anzeigen (ohne N: das gerade gezeigte)
 cheat [N] add 'befehl # erklärung'     # neuer Eintrag (ohne " # " = Notiz)
+cheat add 25 'befehl # erklärung'      # Eintrag zwischen 020 und 030 einfügen
+cheat renum                            # alles neu in Zehnerschritten (wenn eine Lücke voll ist)
 cheat rm 7                             # Eintrag 007 löschen (egal auf welchem Blatt)
 cheat undo                             # letzte Änderung zurück (nochmal = wieder her)
 cheat [N] nano | kate                  # cheat.md bearbeiten (springt zu Blatt N), danach wird synchronisiert
@@ -19,11 +21,12 @@ cheat hotkeys [remove]                 # Tastenkürzel eintragen / austragen (wi
 - Format in `cheat.md`:
   ```
   ## 1 allgemein
-  001 gitok -f # Aufstehen: alles gepusht?
+  010 gitok -f # Aufstehen: alles gepusht?
   ## 2 bd
-  019 php artisan migrate:fresh --seed # DB neu
+  020 php artisan migrate:fresh --seed # DB neu
   ```
   Einträge: `007 befehl # erklärung`, getrennt beim **letzten** ` # `. Einfache Anführungszeichen verwenden. Nummern gelten über alle Blätter.
+- **Zehnerschritte** (wie bei BASIC): `010, 020, 030 …`, dazwischen bleibt Platz. Im Editor einfach eine Zeile **ohne Nummer** an die gewünschte Stelle schreiben, sie bekommt eine Nummer aus der Lücke (z.B. 025). Logik in `nummern.py`.
 - Jede Änderung: pull → ändern → commit → push → Bilder hier und auf dem anderen Rechner (per SSH, sonst über den Timer).
 - Welches Blatt gezeigt wird, merkt sich jeder Rechner selbst (`~/.local/state/cheat/current`).
 - `render.py`: Blatt → HTML → PNG per headless Chrome, zwei Spalten, Reiterzeile oben rechts.
