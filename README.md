@@ -21,7 +21,7 @@ cheat hotkeys [remove]                 # Tastenkürzel eintragen / austragen (wi
 - Format in `cheat.md`:
   ```
   ## 1 allgemein
-  010 gitok -f # Aufstehen: alles gepusht?
+  010 gitok fetch # Aufstehen: alles gepusht?
   ## 2 bd
   020 php artisan migrate:fresh --seed # DB neu
   ```
