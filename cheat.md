@@ -1,14 +1,14 @@
 ## 1 allgemein
-010 GIT
+010 -- GIT --
 020 gitok pull                                      # START Sobald ich mich an den PC setze
 030 gitok -f                                        # ENDE1 Bevor ich den PC verlasse (prüft Git status)
 050 git add -A && git commit -m "…" && git push     # ENDE2: in jedem Repo, das gitok meldet
 051 git diff --staged                               # vor dem Commit nochmal draufschauen
-060 GIT Problems
+060 -- GIT Problems --
 070 git pull → git push                             # Push abgelehnt -> PROBLEM1: der Server war neuer
 080 git stash → git pull → git stash pop            # PROBLEM2: pull geht nicht wegen lokaler Änderungen
 090 git add datei · git stash drop                  # PROBLEM2: Konflikt im vscode lösen und DANN Befehle
-100 PROTOTYING/SANDBOX/KILLME
+100 -- PROTOTYING/SANDBOX/KILLME --
 110 killme js [name] # erstellt Testbereich für JS
 
 ## 2 JS
