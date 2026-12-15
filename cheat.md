@@ -9,7 +9,7 @@
 080 git stash → git pull → git stash pop            # PROBLEM2: pull geht nicht wegen lokaler Änderungen
 090 git add datei · git stash drop                  # PROBLEM2: Konflikt im vscode lösen und DANN Befehle
 100 -- PROTOTYING/SANDBOX/KILLME --
-110 killme js [name] # erstellt Testbereich für JS
+110 killme js [name]                                # erstellt Testbereich für JS im aktuellen Ordner, README enthält Tipps (TBD für php und c# auch einrichten!)
 120
 
 ## 2 JS
