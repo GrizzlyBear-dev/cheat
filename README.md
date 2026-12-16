@@ -12,7 +12,7 @@ cheat undo                             # letzte Änderung zurück (nochmal = wie
 cheat [N] nano | kate                  # cheat.md bearbeiten (springt zu Blatt N), danach wird synchronisiert
 cheat show N|next|prev                 # Blatt als Hintergrund zeigen
 cheat sheets · cheat new 7 name        # Blätter auflisten · neues Blatt
-cheat off / cheat refresh -f           # alter Hintergrund / cheat wieder an (pro Rechner)
+cheat off / cheat on                   # alter Hintergrund / cheat wieder an (pro Rechner)
 cheat hotkeys [remove]                 # Tastenkürzel eintragen / austragen (wirkt nach Neuanmeldung)
 ```
 
