@@ -1,6 +1,6 @@
 # cheat
 
-Spickzettel-Blätter als Desktop-Hintergrund auf **mango und jupiter** (ein Bild pro Blatt und Bildschirm, in dessen Auflösung). Alles steht in **einer** Datei `cheat.md`, jedes Blatt beginnt mit `## N name`.
+Spickzettel-Blätter als Desktop-Hintergrund auf **mango, jupiter und kiwi** (ein Bild pro Blatt und Bildschirm, in dessen Auflösung). Alles steht in **einer** Datei `cheat.md`, jedes Blatt beginnt mit `## N name`.
 
 ```bash
 cheat [N]                              # Blatt anzeigen (ohne N: das gerade gezeigte)

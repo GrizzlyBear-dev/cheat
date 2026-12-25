@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# cheat: Spickzettel-Blätter als Desktop-Hintergrund (auf mango und jupiter)
+# cheat: Spickzettel-Blätter als Desktop-Hintergrund (auf mango, jupiter und kiwi)
 #
 #   cheat [N]                  Blatt anzeigen (ohne N: das gerade gezeigte)
 #   cheat [N] add 'befehl # erklärung'   neuer Eintrag (ohne " # " = Notiz über die ganze Breite)
@@ -24,7 +24,7 @@ set -euo pipefail
 
 REPO="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 FILE="$REPO/cheat.md"
-DISPLAY_HOSTS="mango jupiter"          # hier wird der Hintergrund gesetzt
+DISPLAY_HOSTS="mango jupiter kiwi"       # hier wird der Hintergrund gesetzt
 HOST="$(hostname | tr '[:upper:]' '[:lower:]')"
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/cheat"
 WALLDIR="${XDG_DATA_HOME:-$HOME/.local/share}/cheat"
