@@ -16,7 +16,7 @@
 010 TBD
 
 ## 3 Linux
-010 cat ./-filename | cat -- --this\ file | cat ./"--this file"          # escaping techniques
+010 cat -- --this\ file | cat ./"--this file"       # escaping techniques
 
 ## 7 HOTKEYS
 190 Win+Shift+Bild↓ / Bild↑                         # cheat: nächstes / voriges Blatt
