@@ -15,6 +15,9 @@
 ## 2 JS
 010 TBD
 
+## 3 Linux
+010 cat ./-filename | cat -- --this\ file | cat ./"--this file"          # escaping techniques
+
 ## 7 HOTKEYS
 190 Win+Shift+Bild↓ / Bild↑                         # cheat: nächstes / voriges Blatt
 200 Win+D                                           # Desktop zeigen (cheat lesen) · nochmal = Fenster zurück
