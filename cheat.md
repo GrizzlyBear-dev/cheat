@@ -30,6 +30,19 @@
 090 Shift+M · H · q y                               # in Firefox öffnen · Hilfe (raus: Shift+B) · beenden
 100 de.m.wikipedia.org · text.npr.org               # textfreundliche Seiten
 
+## 5 nethack
+010 h j k l · y u b n                               # gehen ← ↓ ↑ → · diagonal ↖ ↗ ↙ ↘ (Shift = laufen)
+020 < > · . · s                                     # Treppe hoch/runter · 1 Zug warten · suchen (Geheimtüren)
+030 , · d · i                                       # aufheben · ablegen · Inventar
+040 w · W · T · P · R                               # Waffe nehmen · anziehen · ausziehen · Ring an · ab
+050 e · q · r · z · a                               # essen · trinken · lesen · Zauberstab · benutzen
+060 t · f · Q                                       # werfen · schießen · Munition wählen
+070 o · c · Strg+D                                  # Tür öffnen · schließen · treten (verschlossen)
+080 ; · : · Strg+P                                  # Symbol erklären · was liegt hier · alte Meldungen
+090 #pray · E- Elbereth                             # beten (Notfall, selten!) · Elbereth in Staub = Monster fliehen
+100 Strg+X · S · Esc                                # Charakter · speichern + beenden · abbrechen
+110 NIE: unbekannte Leichen essen · Cockatrice anfassen · zu oft beten
+
 ## 7 HOTKEYS
 190 Win+Shift+Bild↓ / Bild↑                         # cheat: nächstes / voriges Blatt
 200 Win+D                                           # Desktop zeigen (cheat lesen) · nochmal = Fenster zurück
