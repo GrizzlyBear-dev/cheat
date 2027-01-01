@@ -18,6 +18,18 @@
 ## 3 Linux
 010 cat -- --this\ file | cat ./"--this file"       # escaping techniques
 
+## 4 web
+010 -- W3M (Textbrowser) --
+020 w3m lite.duckduckgo.com/lite/                   # Suche ohne JavaScript (Google geht nicht)
+030 w3m "lite.duckduckgo.com/lite/?q=wort+wort"     # direkt suchen
+040 U · Shift+B · s                                 # neue Adresse · zurück · Liste offener Seiten
+050 Tab · Enter                                     # nächster Link/Feld · öffnen (Feld: unten tippen)
+060 / wort · n                                      # auf Seite suchen = Sidebar überspringen · weiter
+070 Leertaste · b · J / K                           # Seite vor · zurück · zeilenweise
+080 c · u · v                                       # Adresse Seite · Adresse Link · HTML-Quelltext
+090 Shift+M · H · q y                               # in Firefox öffnen · Hilfe (raus: Shift+B) · beenden
+100 de.m.wikipedia.org · text.npr.org               # textfreundliche Seiten
+
 ## 7 HOTKEYS
 190 Win+Shift+Bild↓ / Bild↑                         # cheat: nächstes / voriges Blatt
 200 Win+D                                           # Desktop zeigen (cheat lesen) · nochmal = Fenster zurück
